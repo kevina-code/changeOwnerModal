@@ -18,7 +18,7 @@
   <!-- Swap type for whatever message channel you want to use -->
   <lightning:messageChannel
     aura:id="gridChannel"
-    type="UDG__Grid_Events_Secure__c"
+    type="YOUR_MESSAGE_CHANNEL_NAME__C"
     scope="APPLICATION"
     onMessage="{!c.handleMessage}"
   />
