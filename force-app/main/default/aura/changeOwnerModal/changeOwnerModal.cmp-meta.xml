@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<AuraDefinitionBundle xmlns="http://soap.sforce.com/2006/04/metadata">
+    <apiVersion>68.0</apiVersion>
+    <description>Launches a modal for the Change Owner functionality. Designed to be placed on the
+        same page as the LWC you want to launch it from.</description>
+</AuraDefinitionBundle>
