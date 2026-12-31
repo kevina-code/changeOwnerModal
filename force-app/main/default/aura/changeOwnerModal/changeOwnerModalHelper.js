@@ -1,33 +1,69 @@
 ({
+  // How long to wait for the record name before giving up
+  LOOKUP_TIMEOUT_MS: 5000,
+  // How long Salesforce gets to create the panel before the host reports a failure
+  OPEN_TIMEOUT_MS: 10000,
+  // How long to ignore other launches after the panel opens
+  RELEASE_DELAY_MS: 500,
+
+  // The launch in progress, or null. Every instance of this component shares one helper object,
+  // so when several hosts hear the same message, only the first one opens the panel.
+  currentLaunch: null,
+  launchCount: 0,
+
   publish: function (component, message) {
-    component.find("gridChannel").publish(message);
+    component.find("bridgeChannel").publish(message);
   },
 
-  finish: function (component, id) {
-    if (component.get("v.launchId") === id) {
-      component.set("v.busy", false);
+  finish: function (launch) {
+    if (this.currentLaunch === launch) {
+      this.currentLaunch = null;
     }
   },
 
-  // Idempotent per launch id: only the first caller after launch() acts
-  fallback: function (component, id, recordId, recordName, sourceId) {
-    if (
-      !component.isValid() ||
-      component.get("v.launchId") !== id ||
-      !component.get("v.busy")
-    ) {
+  // Salesforce calls this when it creates the panel. The launch stays claimed a little longer, because
+  // this can run before the other hosts have heard the message.
+  opened: function (launch) {
+    var self = this;
+    launch.opened = true;
+    window.setTimeout(
+      $A.getCallback(function () {
+        self.finish(launch);
+      }),
+      this.RELEASE_DELAY_MS
+    );
+  },
+
+  // Only the first call for a launch acts, so a late timer can't cancel a newer launch
+  fallback: function (component, launch) {
+    if (this.currentLaunch !== launch || launch.opened) {
       return;
     }
-    component.set("v.busy", false);
-    if (!sourceId || !recordId) {
-      this.fail("no grid to fall back to");
+    this.finish(launch);
+    if (!component.isValid()) {
+      return;
+    }
+    component.set("v.pendingLaunch", null);
+    if (!launch.sourceId || !launch.recordId) {
+      this.fail("the launch message had no sourceId or no recordId");
       return;
     }
     this.publish(component, {
       eventType: "changeOwner.fallback",
-      sourceId: sourceId,
-      payload: { recordId: recordId, recordName: recordName }
+      sourceId: launch.sourceId,
+      payload: { recordId: launch.recordId, recordName: launch.recordName }
     });
+  },
+
+  // Deferred, so the launch stays claimed until every host has seen the message
+  fallbackSoon: function (component, launch) {
+    var self = this;
+    window.setTimeout(
+      $A.getCallback(function () {
+        self.fallback(component, launch);
+      }),
+      0
+    );
   },
 
   fail: function (detail) {
@@ -50,76 +86,81 @@
     recordName,
     sourceId
   ) {
-    if (component.get("v.busy")) {
+    if (this.currentLaunch) {
       return;
     }
-    var self = this;
-    var id = component.get("v.launchId") + 1;
-    component.set("v.launchId", id);
-    component.set("v.busy", true);
-    // Hard stop whatever stalled, so the user still gets the built-in modal
-    window.setTimeout(
-      $A.getCallback(function () {
-        if (component.isValid()) {
-          component.set("v.pendingLaunch", null);
-          self.fallback(component, id, recordId, recordName, sourceId);
-        }
-      }),
-      5000
-    );
-    if (recordName || !recordId) {
-      this.openModal(
-        component,
-        recordId,
-        sObjectName,
-        supportQueues,
-        recordName,
-        sourceId,
-        id
-      );
-      return;
-    }
-    component.set("v.pendingLaunch", {
+    this.launchCount += 1;
+    var launch = {
+      id: this.launchCount,
       recordId: recordId,
       sObjectName: sObjectName,
       supportQueues: supportQueues,
-      sourceId: sourceId,
-      launchId: id
-    });
-    if (component.get("v.ldsRecordId") === recordId) {
-      component.find("recordLoader").reloadRecord(true);
-    } else {
-      component.set("v.ldsRecordId", recordId);
-      // recordUpdated may not fire for a brand-new id, so force a load once the id has propagated
-      window.setTimeout(
-        $A.getCallback(function () {
-          if (component.isValid() && component.get("v.pendingLaunch")) {
-            component.find("recordLoader").reloadRecord(true);
-          }
-        }),
-        0
-      );
+      recordName: recordName,
+      sourceId: sourceId
+    };
+    this.currentLaunch = launch;
+
+    if (recordName || !recordId) {
+      this.openModal(component, launch);
+      return;
     }
+    this.loadName(component, launch);
   },
 
-  openModal: function (
-    component,
-    recordId,
-    sObjectName,
-    supportQueues,
-    recordName,
-    sourceId,
-    id
-  ) {
+  loadName: function (component, launch) {
     var self = this;
-    if (!recordId) {
-      this.fallback(component, id, recordId, recordName, sourceId);
+    component.set("v.pendingLaunch", launch.id);
+
+    window.setTimeout(
+      $A.getCallback(function () {
+        if (
+          !component.isValid() ||
+          component.get("v.pendingLaunch") === launch.id
+        ) {
+          self.fallback(component, launch);
+        }
+      }),
+      this.LOOKUP_TIMEOUT_MS
+    );
+
+    if (component.get("v.ldsRecordId") === launch.recordId) {
+      component.find("recordLoader").reloadRecord(true);
+      return;
+    }
+    component.set("v.ldsRecordId", launch.recordId);
+    // recordUpdated may not fire for a brand-new id, so force a load once the id has propagated
+    window.setTimeout(
+      $A.getCallback(function () {
+        if (component.isValid() && component.get("v.pendingLaunch")) {
+          component.find("recordLoader").reloadRecord(true);
+        }
+      }),
+      0
+    );
+  },
+
+  // Called when the record name lookup ends, with or without a name
+  nameLoaded: function (component, name) {
+    var launch = this.currentLaunch;
+    var pendingId = component.get("v.pendingLaunch");
+    component.set("v.pendingLaunch", null);
+    if (!launch || launch.id !== pendingId) {
+      return;
+    }
+    launch.recordName = name;
+    this.openModal(component, launch);
+  },
+
+  openModal: function (component, launch) {
+    var self = this;
+    if (!launch.recordId) {
+      this.fallbackSoon(component, launch);
       return;
     }
 
     var showPanel = $A.get("e.force:showPanel");
     if (!showPanel) {
-      this.fallback(component, id, recordId, recordName, sourceId);
+      this.fallbackSoon(component, launch);
       return;
     }
 
@@ -135,7 +176,7 @@
     var notifyCmp = uiNs + "notify";
 
     var entities = [{ name: "User", label: "User", labelPlural: "Users" }];
-    if (supportQueues) {
+    if (launch.supportQueues) {
       entities.push({ name: "Group", label: "Queue", labelPlural: "Queues" });
     }
 
@@ -144,11 +185,14 @@
         componentDef: contentCmp,
         title: "Change Owner",
         closeOnActionButtonClick: false,
+        onCreate: $A.getCallback(function () {
+          self.opened(launch);
+        }),
         attributes: {
           record: {
-            Id: recordId,
-            Name: recordName || "this record",
-            sobjectType: sObjectName
+            Id: launch.recordId,
+            Name: launch.recordName || "this record",
+            sobjectType: launch.sObjectName
           },
           entities: entities,
           redirectWhenLostAccess: false,
@@ -160,7 +204,7 @@
                 isClientSideCreatable: true,
                 componentName: submitCmp,
                 attributes: {
-                  recordId: recordId
+                  recordId: launch.recordId
                 }
               },
               devNameOrId: "submit",
@@ -192,40 +236,16 @@
       });
       showPanel.fire();
     } catch (e) {
-      this.fallback(component, id, recordId, recordName, sourceId);
+      this.fallbackSoon(component, launch);
       return;
     }
 
-    // fire() succeeds even when the panel never renders, so probe the DOM
+    // fire() succeeds even when nothing opens, so give up if onCreate never runs
     window.setTimeout(
       $A.getCallback(function () {
-        if (
-          !component.isValid() ||
-          component.get("v.launchId") !== id ||
-          !component.get("v.busy")
-        ) {
-          return;
-        }
-        if (document.querySelector(".forceChangeOwnerContent")) {
-          self.finish(component, id);
-          return;
-        }
-        var closePanel = $A.get("e." + notifyCmp);
-        if (closePanel) {
-          closePanel.setParams({
-            action: "closePanel",
-            typeOf: uiNs + "closePanel"
-          });
-          closePanel.fire();
-        }
-        window.setTimeout(
-          $A.getCallback(function () {
-            self.fallback(component, id, recordId, recordName, sourceId);
-          }),
-          0
-        );
+        self.fallback(component, launch);
       }),
-      400
+      this.OPEN_TIMEOUT_MS
     );
   }
 });

@@ -1,33 +1,14 @@
-<aura:component
-  implements="lightning:backgroundUtilityItem,flexipage:availableForAllPageTypes"
-  access="global"
->
+<aura:component implements="lightning:backgroundUtilityItem,flexipage:availableForAllPageTypes" access="global">
   <aura:handler name="render" value="{!this}" action="{!c.handleRender}" />
+
   <aura:attribute name="ldsRecordId" type="String" access="private" />
   <aura:attribute name="ldsFields" type="Object" access="private" />
-  <aura:attribute name="pendingLaunch" type="Object" access="private" />
-  <aura:attribute name="busy" type="Boolean" default="false" access="private" />
-  <aura:attribute name="launchId" type="Integer" default="0" access="private" />
-  <aura:attribute
-    name="hostAnnounced"
-    type="Boolean"
-    default="false"
-    access="private"
-  />
+  <aura:attribute name="pendingLaunch" type="Integer" access="private" />
+  <aura:attribute name="hostAnnounced" type="Boolean" default="false" access="private" />
 
-  <!-- Swap type for whatever message channel you want to use -->
-  <lightning:messageChannel
-    aura:id="gridChannel"
-    type="YOUR_MESSAGE_CHANNEL_NAME__C"
-    scope="APPLICATION"
-    onMessage="{!c.handleMessage}"
-  />
+  <lightning:messageChannel aura:id="bridgeChannel" type="Native_Modal_Bridge__c" scope="APPLICATION"
+    onMessage="{!c.handleMessage}" />
 
-  <force:recordData
-    aura:id="recordLoader"
-    recordId="{!v.ldsRecordId}"
-    layoutType="COMPACT"
-    targetFields="{!v.ldsFields}"
-    recordUpdated="{!c.handleRecordLoaded}"
-  />
+  <force:recordData aura:id="recordLoader" recordId="{!v.ldsRecordId}" layoutType="COMPACT"
+    targetFields="{!v.ldsFields}" recordUpdated="{!c.handleRecordLoaded}" />
 </aura:component>

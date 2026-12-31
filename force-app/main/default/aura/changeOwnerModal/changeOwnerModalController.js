@@ -29,8 +29,7 @@
   },
 
   handleRecordLoaded: function (component, event, helper) {
-    var pending = component.get("v.pendingLaunch");
-    if (!pending) {
+    if (!component.get("v.pendingLaunch")) {
       return;
     }
     var changeType = event.getParams().changeType;
@@ -41,15 +40,6 @@
     } else if (changeType !== "ERROR") {
       return;
     }
-    component.set("v.pendingLaunch", null);
-    helper.openModal(
-      component,
-      pending.recordId,
-      pending.sObjectName,
-      pending.supportQueues,
-      name,
-      pending.sourceId,
-      pending.launchId
-    );
+    helper.nameLoaded(component, name);
   }
 });
