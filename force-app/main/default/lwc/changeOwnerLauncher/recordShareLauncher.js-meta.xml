@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<LightningComponentBundle xmlns="http://soap.sforce.com/2006/04/metadata">
+    <apiVersion>68.0</apiVersion>
+    <description>Demo: asks the recordShareModal Aura host to open the native Sharing modal.</description>
+    <isExposed>true</isExposed>
+    <masterLabel>Record Share Launcher (Demo)</masterLabel>
+    <targets>
+        <target>lightning__RecordPage</target>
+    </targets>
+</LightningComponentBundle>
